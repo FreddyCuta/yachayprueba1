@@ -1,0 +1,74 @@
+{
+  "personal_social": {
+    "3": {
+      "competencia": "Construye su identidad",
+      "desempeno": "Reconoce sus características físicas, gustos, intereses y habilidades personales. Expresa sus emociones y las regula en situaciones cotidianas del aula y la familia. Se valora a sí mismo y participa con seguridad en actividades de su comunidad cercana."
+    },
+    "4": {
+      "competencia": "Construye su identidad",
+      "desempeno": "Describe sus cualidades, logros y dificultades, y las de las personas que lo rodean, valorando sus aportes. Asume responsabilidades acordes a su edad y explica por qué sus acciones pueden afectar a otros. Reconoce la importancia de las normas y acuerdos para convivir mejor."
+    },
+    "5": {
+      "competencia": "Construye su identidad",
+      "desempeno": "Explica cómo sus características personales, familiares y culturales influyen en su manera de pensar y actuar. Plantea metas sencillas para mejorar su comportamiento y cumplirlas. Reflexiona sobre sus emociones y las expresa de manera asertiva en distintos espacios de convivencia."
+    },
+    "6": {
+      "competencia": "Construye su identidad",
+      "desempeno": "Argumenta cómo se construye su identidad a partir de sus experiencias, su historia personal y su cultura. Reconoce y respeta las diferencias de los demás, evitando prejuicios y discriminación. Toma decisiones responsables sobre su bienestar y participa activamente en su comunidad."
+    }
+  },
+  "matematica": {
+    "3": {
+      "competencia": "Resuelve problemas de cantidad",
+      "desempeno": "Traduce situaciones cotidianas a expresiones numéricas con números naturales hasta las unidades de millar. Usa estrategias de cálculo mental, estimación y operaciones de adición y sustracción. Explica sus procedimientos y resultados comparando cantidades, equivalencias y cambio."
+    },
+    "4": {
+      "competencia": "Resuelve problemas de regularidad, equivalencia y cambio",
+      "desempeno": "Identifica patrones aditivos y multiplicativos en secuencias y tablas, y los generaliza usando lenguaje simbólico sencillo. Plantea y resuelve problemas de igualdad con una incógnita. Usa tablas de doble entrada y gráficos simples para representar relaciones de cambio."
+    },
+    "5": {
+      "competencia": "Resuelve problemas de forma, movimiento y localización",
+      "desempeno": "Describe y clasifica figuras geométricas, sus elementos y propiedades, y las construye con materiales y herramientas. Resuelve problemas de perímetro, área y desplazamiento en el plano, usando unidades convencionales. Representa recorridos y ubicaciones usando croquis, planos y puntos de referencia."
+    },
+    "6": {
+      "competencia": "Resuelve problemas de gestión de datos e incertidumbre",
+      "desempeno": "Recopila datos de su entorno, los organiza en tablas y gráficos estadísticos, y los interpreta para tomar decisiones. Determina la moda y el promedio en situaciones de su interés. Explica la probabilidad de eventos sencillos y la relación entre los datos y las conclusiones obtenidas."
+    }
+  },
+  "comunicacion": {
+    "3": {
+      "competencia": "Se comunica oralmente en su lengua materna",
+      "desempeno": "Participa en diálogos, narraciones y exposiciones breves, expresando sus ideas con claridad y coherencia. Escucha atentamente a sus interlocutores y responde haciendo preguntas o comentarios pertinentes. Adequa su lenguaje según la situación, el propósito y el destinatario de la comunicación."
+    },
+    "4": {
+      "competencia": "Lee diversos tipos de textos escritos en su lengua materna",
+      "desempeno": "Lee textos narrativos, descriptivos e informativos de estructura sencilla, identificando el tema, las ideas principales y el propósito del autor. Deduce el significado de palabras y expresiones por el contexto y relaciona la información del texto con sus experiencias. Opina sobre el contenido y la forma de los textos que lee."
+    },
+    "5": {
+      "competencia": "Escribe diversos tipos de textos en su lengua materna",
+      "desempeno": "Planifica la escritura de cuentos, cartas, noticias y textos instructivos considerando el propósito, el destinatario y la estructura del texto. Escribe textos coherentes y cohesionados, organizando las ideas en párrafos y usando conectores y signos de puntuación. Revisa y mejora sus textos a partir de criterios establecidos."
+    },
+    "6": {
+      "competencia": "Lee diversos tipos de textos escritos en su lengua materna",
+      "desempeno": "Lee textos de mayor extensión y complejidad, infiriendo información implícita, el punto de vista del autor y las relaciones entre ideas. Interpreta el lenguaje figurado y los recursos literarios de los textos que lee. Evalúa la confiabilidad de la información y expresa posturas fundamentadas con argumentos."
+    }
+  },
+  "ciencia_y_tecnologia": {
+    "3": {
+      "competencia": "Indaga mediante métodos científicos para construir sus conocimientos",
+      "desempeno": "Plantea preguntas sobre fenómenos naturales de su entorno y propone hipótesis sencillas. Realiza experimentos y observaciones guiadas, registrando datos con dibujos y tablas simples. Comunica sus conclusiones comparándolas con sus predicciones iniciales."
+    },
+    "4": {
+      "competencia": "Explica el mundo físico basándose en conocimientos sobre los seres vivos, materia y energía, biodiversidad, Tierra y universo",
+      "desempeno": "Describe las funciones vitales de los seres vivos y las relaciones entre ellos y su hábitat. Identifica los estados de la materia y algunos cambios físicos y químicos de su entorno. Relaciona el uso de la energía y los recursos naturales con acciones de cuidado del ambiente."
+    },
+    "5": {
+      "competencia": "Diseña y construye soluciones tecnológicas para resolver problemas de su entorno",
+      "desempeno": "Identifica un problema tecnológico de su comunidad y describe la solución que desea construir. Diseña y elabora prototipos simples con materiales accesibles, siguiendo pasos ordenados. Evalúa el funcionamiento de su solución y propone mejoras a partir de los resultados."
+    },
+    "6": {
+      "competencia": "Indaga mediante métodos científicos para construir sus conocimientos",
+      "desempeno": "Formula preguntas investigables y variables que pueden ser medidas, planteando hipótesis fundamentadas. Diseña experimentos controlando variables y registra datos con precisión usando instrumentos. Analiza resultados, establece relaciones de causa-efecto y comunica sus conclusiones con argumentos científicos."
+    }
+  }
+}
