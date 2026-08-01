@@ -98,13 +98,15 @@ const RamProfile kProfileStandard = RamProfile(
   minTotalRamMb: 6144,
 );
 
-/// Perfil agresivo (4 GB físicos): umbrales relajados, ventana mínima y
-/// prompt compacto. Se intenta GPU primero (mitad de RAM); si ML Drift
-/// crashea, el write-ahead fuerza CPU para siempre. 128 tokens reduce a la
-/// mitad los buffers de secuencia/KV cache que el engine asigna al crearse.
+/// Perfil agresivo (4 GB físicos): umbrales relajados, prompt compacto y
+/// ventana mínima (256 tokens: el prompt de sistema + la pregunta del
+/// estudiante deben caber en ella; por debajo de 256 el engine rechaza la
+/// entrada con "Input token ids are too long"). Se intenta GPU primero
+/// (mitad de RAM); si ML Drift crashea, un contador persistente deja de
+/// intentarlo tras 2 muertes.
 const RamProfile kProfileLow = RamProfile(
   name: 'low',
-  maxTokens: 128,
+  maxTokens: 256,
   tokenBuffer: 0,
   gpuAllowed: true,
   compactPrompt: true,
@@ -136,6 +138,12 @@ RamProfile profileForTier(RamTier tier) =>
 /// Prefijos de preferencias del motor de modelos (write-ahead GPU).
 const String kPrefsGpuAttempted = 'gpu_attempted';
 const String kPrefsGpuOk = 'gpu_ok';
+
+/// Cuenta de crashes nativos de GPU (SIGSEGV de ML Drift) detectados entre
+/// lanzamientos. El WAL (`gpu_attempted`/`gpu_ok`) marca la última vez que
+/// se intentó GPU; si quedó sin `gpu_ok`, el proceso murió y se cuenta.
+/// Tras [kMaxGpuCrashes] se deja de intentar GPU automáticamente.
+const String kPrefsGpuCrashCount = 'gpu_crash_count';
 
 const MethodChannel _deviceChannel = MethodChannel('yachay/device');
 

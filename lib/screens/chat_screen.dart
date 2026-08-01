@@ -59,6 +59,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   /// libera RAM de otras apps.
   static const int _maxEngineAttempts = 3;
 
+  /// Muertes nativas de GPU toleradas antes de bloquearla de forma
+  /// permanente. Un solo crash puede ser presión de memoria puntual (no un
+  /// driver roto), así que se reintenta hasta 2 veces.
+  static const int _maxGpuCrashes = 2;
+
   @override
   void initState() {
     super.initState();
@@ -78,17 +83,24 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     }
   }
 
-  /// Inicia la carga del modelo. Con [resetGpuFlags] borra el write-ahead de
-  /// la GPU para darle un segundo intento al backend GPU (usa ~1 GB menos de
-  /// RAM que CPU; si el driver está roto la app se cerrará sola otra vez y
-  /// el flag volverá a bloquearlo).
+  /// Inicia la carga del modelo. Con [resetGpuFlags] borra el historial de
+  /// GPU (write-ahead + contador de crashes) para forzar un intento nuevo
+  /// del backend GPU (usa ~1 GB menos de RAM que CPU; si el driver está
+  /// roto la app se cerrará sola y el contador volverá a bloquearlo).
   Future<void> _initModel({bool resetGpuFlags = false}) async {
     if (resetGpuFlags) {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(kPrefsGpuAttempted, false);
       await prefs.setBool(kPrefsGpuOk, false);
+      await prefs.setInt(kPrefsGpuCrashCount, 0);
     }
-    _initFuture ??= _doInitModel().whenComplete(() => _initFuture = null);
+    // catchError garantiza que ningún error se escape como "Unhandled
+    // Exception" aunque _doInitModel falle fuera de sus catch.
+    _initFuture ??= _doInitModel()
+        .whenComplete(() => _initFuture = null)
+        .catchError((Object e) {
+      debugPrint('[ChatScreen] Error inesperado al iniciar el modelo: $e');
+    });
     await _initFuture;
   }
 
@@ -174,16 +186,17 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   /// Instrucción de sistema con la competencia y desempeño del área/grado.
   ///
   /// [compact] genera una versión mínima para el perfil low (menos tokens de
-  /// entrada = menos memoria de prefill y KV cache).
+  /// entrada = menos memoria de prefill y KV cache, y más margen dentro del
+  /// `maxTokens` del engine, que rechaza la entrada si se pasa).
   String? _buildSystemInstruction({bool compact = false}) {
     final item = widget.curriculoItem;
     if (item == null) return null;
     if (compact) {
-      return 'Eres Yachay, tutor para niños de primaria en Perú. Guía con '
-          'preguntas paso a paso, NUNCA des la respuesta directa. Basa tus '
-          'preguntas en: ${item.competencia}. Desempeño: ${item.desempeno}. '
-          'Oraciones cortas, vocabulario simple, tono cálido. Fuera de tema: '
-          'redirige al tema. No inventes datos curriculares.';
+      return 'Eres Yachay, tutor de primaria peruana. Guía con preguntas '
+          'paso a paso; nunca des la respuesta directa. Tema: '
+          '${_shorten(item.competencia, 160)}. Desempeño: '
+          '${_shorten(item.desempeno, 160)}. Frases cortas, tono cálido. '
+          'Fuera de tema: vuelve al tema.';
     }
     return 'Eres Yachay, un tutor amigable para niños de educación primaria '
         'en Perú. Tu objetivo es guiar al estudiante con preguntas paso a '
@@ -195,6 +208,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         'redirígelo amablemente al tema. No inventes datos curriculares que '
         'no estén en la información dada.';
   }
+
+  static String _shorten(String text, int maxChars) =>
+      text.length <= maxChars ? text : '${text.substring(0, maxChars)}…';
 
   /// Carga el modelo activo eligiendo el backend según los recursos del
   /// dispositivo.
@@ -216,16 +232,29 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     final prefs = await SharedPreferences.getInstance();
     final hasOpenCl = await _hasOpenCl();
 
-    // Write-ahead: si ML Drift crashea con SIGSEGV durante la init, el
-    // proceso muere antes de que Dart pueda escribir nada. Se persiste el
-    // intento ANTES y el éxito DESPUÉS; un arranque posterior con
-    // attempted=true && ok=false fuerza CPU para siempre.
-    final gpuAttempted = prefs.getBool(kPrefsGpuAttempted) ?? false;
-    final gpuOk = prefs.getBool(kPrefsGpuOk) ?? false;
-    final gpuBroken = gpuAttempted && !gpuOk;
+    // Write-ahead + contador de crashes de GPU. Un SIGSEGV de ML Drift mata
+    // el proceso antes de que Dart pueda escribir nada: el crash se detecta
+    // en el siguiente arranque (attempted=true && ok=false), se cuenta y se
+    // limpia el WAL. Un único crash suele ser presión de memoria puntual
+    // (no un driver roto), así que se reintenta GPU hasta _maxGpuCrashes.
+    var gpuAttempted = prefs.getBool(kPrefsGpuAttempted) ?? false;
+    var gpuOk = prefs.getBool(kPrefsGpuOk) ?? false;
+    var gpuCrashCount = prefs.getInt(kPrefsGpuCrashCount) ?? 0;
+    if (gpuAttempted && !gpuOk) {
+      gpuCrashCount += 1;
+      await prefs.setInt(kPrefsGpuCrashCount, gpuCrashCount);
+      await prefs.setBool(kPrefsGpuAttempted, false);
+      await prefs.setBool(kPrefsGpuOk, false);
+      gpuAttempted = false;
+      gpuOk = false;
+      debugPrint('[ChatScreen] GPU murió la última vez (crash '
+          '$gpuCrashCount/$_maxGpuCrashes); se usará '
+          '${gpuCrashCount >= _maxGpuCrashes ? 'CPU' : 'GPU'}');
+    }
+    final gpuBlocked = gpuCrashCount >= _maxGpuCrashes;
 
-    final useGpu = profile.gpuAllowed && hasOpenCl && !gpuBroken;
-    debugPrint('[ChatScreen] OpenCL=$hasOpenCl, gpuBroken=$gpuBroken, '
+    final useGpu = profile.gpuAllowed && hasOpenCl && !gpuBlocked;
+    debugPrint('[ChatScreen] OpenCL=$hasOpenCl, crashesGPU=$gpuCrashCount, '
         'perfil=${profile.name}, backend=${useGpu ? 'gpu' : 'cpu'}');
 
     final preferred = useGpu ? PreferredBackend.gpu : PreferredBackend.cpu;
@@ -253,7 +282,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       // El GPU declaró OpenCL pero falló al iniciar: último intento en CPU.
       if (!useGpu) rethrow;
       debugPrint('[ChatScreen] GPU backend failed, falling back to CPU: $e');
-      return _getModel(PreferredBackend.cpu, maxTokens: profile.maxTokens);
+      final model =
+          await _getModel(PreferredBackend.cpu, maxTokens: profile.maxTokens);
+      // El fallo de GPU fue capturable (no mató el proceso): no se cuenta
+      // como crash; el contador queda reservado para SIGSEGV reales.
+      await prefs.setBool(kPrefsGpuOk, true);
+      return model;
     }
   }
 
@@ -367,7 +401,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       if (!mounted) return;
       setState(() {
         _messages[messageIndex] = _ChatMessage(
-          text: 'Error: $e',
+          text: _friendlySendError(e),
           isUser: false,
           isError: true,
         );
@@ -375,6 +409,16 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     } finally {
       if (mounted) setState(() => _generating = false);
     }
+  }
+
+  /// Traduce errores de inferencia a un mensaje accionable.
+  String _friendlySendError(Object e) {
+    final text = e.toString();
+    if (text.contains('Input token ids are too long')) {
+      return 'Tu pregunta es demasiado larga para la memoria de este '
+          'teléfono. Hazla más corta o divide la idea en varias preguntas.';
+    }
+    return 'Error: $text';
   }
 
   /// Lanza el confeti si el tutor felicita al estudiante (una vez por respuesta).
