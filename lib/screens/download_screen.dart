@@ -1,16 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_gemma/flutter_gemma.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import '../models/model_config.dart';
 import '../theme/app_theme.dart';
 import '../widgets/mascota.dart';
 import 'seleccion_screen.dart';
-
-/// Gemma 4 E2B model (LiteRT-LM format) from Hugging Face.
-const String kModelUrl =
-    'https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm';
-
-/// Model ID used by the plugin's model repository (filename with extension).
-const String kModelFileName = 'gemma-4-E2B-it.litertlm';
 
 class DownloadScreen extends StatefulWidget {
   const DownloadScreen({super.key});
@@ -25,6 +20,7 @@ class _DownloadScreenState extends State<DownloadScreen> {
   _DownloadStatus _status = _DownloadStatus.checking;
   int _progress = 0;
   String? _error;
+  ModelConfig _config = kModelE2B;
 
   @override
   void initState() {
@@ -39,18 +35,26 @@ class _DownloadScreenState extends State<DownloadScreen> {
     });
 
     try {
-      // If the model is already downloaded, install() skips the download and
-      // just re-registers it as the active model, then we go straight to chat.
-      final isInstalled = await FlutterGemma.isModelInstalled(kModelFileName);
+      // Decide el modelo según la RAM del dispositivo: Gemma 4 E2B si hay
+      // RAM suficiente, Qwen3 0.6B (~586 MB) si no. Así un teléfono con
+      // poca memoria nunca intenta cargar el modelo de 2.6 GB (OOM).
+      final config = await selectModelForDevice();
+      _config = config;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(kPrefsActiveModelId, config.id);
+
+      // Si el modelo ya está descargado, install() omite la descarga y solo
+      // lo re-registra como activo, luego vamos directo a la selección.
+      final isInstalled = await FlutterGemma.isModelInstalled(config.fileName);
 
       if (isInstalled) {
-        await _installModel();
+        await _installModel(config);
         _navigateToSeleccion();
         return;
       }
 
       setState(() => _status = _DownloadStatus.downloading);
-      await _installModel();
+      await _installModel(config);
       _navigateToSeleccion();
     } catch (e) {
       if (!mounted) return;
@@ -61,11 +65,11 @@ class _DownloadScreenState extends State<DownloadScreen> {
     }
   }
 
-  Future<void> _installModel() async {
+  Future<void> _installModel(ModelConfig config) async {
     await FlutterGemma.installModel(
-      modelType: ModelType.gemmaIt,
+      modelType: config.modelType,
       fileType: ModelFileType.litertlm,
-    ).fromNetwork(kModelUrl).withProgress((progress) {
+    ).fromNetwork(config.url).withProgress((progress) {
       if (!mounted) return;
       setState(() => _progress = progress);
     }).install();
@@ -105,11 +109,22 @@ class _DownloadScreenState extends State<DownloadScreen> {
                 children: [
                   const Mascota(size: 110),
                   const SizedBox(height: 16),
-                  const Text(
-                    'Descargando Gemma 4 E2B QAT (~2.6 GB)',
-                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
+                  Text(
+                    'Descargando ${_config.displayName} (${_config.sizeLabel})',
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w600,
+                    ),
                     textAlign: TextAlign.center,
                   ),
+                  if (_config.id == kModelQwen3.id) ...[
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Modo liviano: tu dispositivo no alcanza para Gemma 4 E2B',
+                      style: TextStyle(fontSize: 16),
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
                   const SizedBox(height: 8),
                   const Text(
                     'Solo se descarga una vez',

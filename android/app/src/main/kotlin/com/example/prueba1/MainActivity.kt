@@ -19,6 +19,12 @@ class MainActivity : FlutterActivity() {
                         am.getMemoryInfo(info)
                         result.success((info.availMem / (1024 * 1024)).toInt())
                     }
+                    "totalRamMB" -> {
+                        val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+                        val info = ActivityManager.MemoryInfo()
+                        am.getMemoryInfo(info)
+                        result.success((info.totalMem / (1024 * 1024)).toInt())
+                    }
                     "hasOpenCL" -> result.success(hasOpenCL())
                     else -> result.notImplemented()
                 }

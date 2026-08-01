@@ -38,6 +38,7 @@ dependencies:
   # On-device LLM inference (Gemma 4 E2B via LiteRT-LM).
   flutter_gemma: ^0.13.1
   confetti: ^0.8.0
+  shared_preferences: ^2.5.3
 
 dev_dependencies:
   flutter_test:
