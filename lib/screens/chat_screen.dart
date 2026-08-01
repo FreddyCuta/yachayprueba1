@@ -54,6 +54,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   /// simultánea (pausar/reanudar durante la carga = 2 modelos en RAM = OOM).
   Future<void>? _initFuture;
 
+  /// Intentos de crear el engine antes de rendirse. La creación es el paso
+  /// que más memoria pide; entre intentos, el low-memory killer de Android
+  /// libera RAM de otras apps.
+  static const int _maxEngineAttempts = 3;
+
   @override
   void initState() {
     super.initState();
@@ -73,8 +78,18 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _initModel() {
-    return _initFuture ??= _doInitModel().whenComplete(() => _initFuture = null);
+  /// Inicia la carga del modelo. Con [resetGpuFlags] borra el write-ahead de
+  /// la GPU para darle un segundo intento al backend GPU (usa ~1 GB menos de
+  /// RAM que CPU; si el driver está roto la app se cerrará sola otra vez y
+  /// el flag volverá a bloquearlo).
+  Future<void> _initModel({bool resetGpuFlags = false}) async {
+    if (resetGpuFlags) {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(kPrefsGpuAttempted, false);
+      await prefs.setBool(kPrefsGpuOk, false);
+    }
+    _initFuture ??= _doInitModel().whenComplete(() => _initFuture = null);
+    await _initFuture;
   }
 
   Future<void> _doInitModel() async {
@@ -90,13 +105,33 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       await _closeModel();
 
       // Perfil según la RAM: standard (512 tokens, GPU con WAL) o low
-      // (256 tokens, solo CPU, prompt compacto). Si la RAM no alcanza ni
-      // para el perfil bajo, ramProfileForDevice() lanza StateError y la
-      // vista de error lo muestra antes de intentar Engine.initialize().
+      // (128 tokens, prompt compacto, GPU intentada pero con WAL). Si la
+      // RAM no alcanza ni para el perfil bajo, ramProfileForDevice() lanza
+      // StateError y la vista de error lo muestra sin Engine.initialize().
       final profile = await ramProfileForDevice();
       if (!mounted) return;
 
-      final model = await _loadModel(profile);
+      // La creación del engine puede fallar con PlatformException
+      // ("Failed to create engine: INTERNAL") si la memoria es justa.
+      // Se reintenta con pausa: entre medias, lmkd recupera RAM.
+      InferenceModel? model;
+      Object? lastError;
+      for (var attempt = 1; attempt <= _maxEngineAttempts; attempt++) {
+        try {
+          model = await _loadModel(profile);
+          break;
+        } catch (e) {
+          lastError = e;
+          debugPrint('[ChatScreen] Intento $attempt/$_maxEngineAttempts '
+              'fallo al crear el engine: $e');
+          if (attempt < _maxEngineAttempts) {
+            await Future.delayed(const Duration(seconds: 3));
+          }
+        }
+      }
+      if (model == null) {
+        throw lastError ?? StateError('No se pudo crear el motor del modelo');
+      }
       if (!mounted) {
         await model.close();
         return;
@@ -190,6 +225,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     final gpuBroken = gpuAttempted && !gpuOk;
 
     final useGpu = profile.gpuAllowed && hasOpenCl && !gpuBroken;
+    debugPrint('[ChatScreen] OpenCL=$hasOpenCl, gpuBroken=$gpuBroken, '
+        'perfil=${profile.name}, backend=${useGpu ? 'gpu' : 'cpu'}');
 
     final preferred = useGpu ? PreferredBackend.gpu : PreferredBackend.cpu;
     if (useGpu) {
@@ -416,6 +453,20 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     );
   }
 
+  /// Traduce errores del motor a un mensaje accionable.
+  String _friendlyError(String? raw) {
+    final text = raw ?? 'Error desconocido';
+    if (text.contains('Failed to create engine') ||
+        text.contains('Failed to initialize LiteRT-LM')) {
+      return 'El teléfono no pudo asignar la memoria que el modelo necesita '
+          '(2.6 GB). Cierra todas las demás aplicaciones y toca Reintentar. '
+          'Si sigue fallando, prueba la opción de GPU: usa ~1 GB menos de '
+          'RAM, aunque si la app se cierra sola tu teléfono no soporta GPU '
+          'y seguirá en CPU.\n\nDetalle técnico:\n$text';
+    }
+    return text;
+  }
+
   Widget _buildBody() {
     final colorScheme = Theme.of(context).colorScheme;
     if (_loading) {
@@ -435,18 +486,28 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                 style: Theme.of(context).textTheme.titleLarge,
               ),
               const SizedBox(height: 8),
-              Text(
-                '$_error',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: colorScheme.error,
-                  fontSize: 16,
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 240),
+                child: SingleChildScrollView(
+                  child: Text(
+                    _friendlyError(_error),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: colorScheme.error,
+                      fontSize: 14,
+                    ),
+                  ),
                 ),
               ),
               const SizedBox(height: 16),
               FilledButton(
                 onPressed: _initModel,
                 child: const Text('Reintentar'),
+              ),
+              const SizedBox(height: 8),
+              TextButton(
+                onPressed: () => _initModel(resetGpuFlags: true),
+                child: const Text('Probar con GPU'),
               ),
             ],
           ),

@@ -100,10 +100,11 @@ const RamProfile kProfileStandard = RamProfile(
 
 /// Perfil agresivo (4 GB físicos): umbrales relajados, ventana mínima y
 /// prompt compacto. Se intenta GPU primero (mitad de RAM); si ML Drift
-/// crashea, el write-ahead fuerza CPU para siempre.
+/// crashea, el write-ahead fuerza CPU para siempre. 128 tokens reduce a la
+/// mitad los buffers de secuencia/KV cache que el engine asigna al crearse.
 const RamProfile kProfileLow = RamProfile(
   name: 'low',
-  maxTokens: 256,
+  maxTokens: 128,
   tokenBuffer: 0,
   gpuAllowed: true,
   compactPrompt: true,

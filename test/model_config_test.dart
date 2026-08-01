@@ -39,9 +39,9 @@ void main() {
       expect(profile.minTotalRamMb, 6144);
     });
 
-    test('low: 256 tokens, GPU permitida con WAL, prompt compacto', () {
+    test('low: 128 tokens, GPU permitida con WAL, prompt compacto', () {
       final profile = profileForTier(RamTier.low);
-      expect(profile.maxTokens, 256);
+      expect(profile.maxTokens, 128);
       expect(profile.gpuAllowed, isTrue);
       expect(profile.compactPrompt, isTrue);
       expect(profile.minAvailRamMb, 1200);
