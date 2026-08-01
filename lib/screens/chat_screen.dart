@@ -20,10 +20,6 @@ class ChatScreen extends StatefulWidget {
 }
 
 class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
-  /// Ventana de contexto corta: el tutor responde en mensajes breves.
-  /// Menos tokens = menos KV cache en RAM.
-  static const int _maxTokens = 512;
-
   static const MethodChannel _deviceChannel =
       MethodChannel('yachay/device');
 
@@ -92,19 +88,30 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       await _waitForPendingClose();
       if (!mounted) return;
       await _closeModel();
-      final model = await _loadModel();
+
+      // Perfil según la RAM: standard (512 tokens, GPU con WAL) o low
+      // (256 tokens, solo CPU, prompt compacto). Si la RAM no alcanza ni
+      // para el perfil bajo, ramProfileForDevice() lanza StateError y la
+      // vista de error lo muestra antes de intentar Engine.initialize().
+      final profile = await ramProfileForDevice();
+      if (!mounted) return;
+
+      final model = await _loadModel(profile);
       if (!mounted) {
         await model.close();
         return;
       }
       try {
         // modelType se omite a propósito: el plugin usa el tipo del modelo
-        // activo instalado (gemmaIt para E2B, qwen para Qwen3 0.6B).
+        // activo instalado (ModelType.gemmaIt para Gemma 4 E2B QAT).
         final chat = await model.createChat(
           temperature: 0.6,
           topK: 40,
           isThinking: false,
-          systemInstruction: _buildSystemInstruction(),
+          tokenBuffer: profile.tokenBuffer,
+          systemInstruction: _buildSystemInstruction(
+            compact: profile.compactPrompt,
+          ),
         );
 
         if (!mounted) {
@@ -130,9 +137,19 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   }
 
   /// Instrucción de sistema con la competencia y desempeño del área/grado.
-  String? _buildSystemInstruction() {
+  ///
+  /// [compact] genera una versión mínima para el perfil low (menos tokens de
+  /// entrada = menos memoria de prefill y KV cache).
+  String? _buildSystemInstruction({bool compact = false}) {
     final item = widget.curriculoItem;
     if (item == null) return null;
+    if (compact) {
+      return 'Eres Yachay, tutor para niños de primaria en Perú. Guía con '
+          'preguntas paso a paso, NUNCA des la respuesta directa. Basa tus '
+          'preguntas en: ${item.competencia}. Desempeño: ${item.desempeno}. '
+          'Oraciones cortas, vocabulario simple, tono cálido. Fuera de tema: '
+          'redirige al tema. No inventes datos curriculares.';
+    }
     return 'Eres Yachay, un tutor amigable para niños de educación primaria '
         'en Perú. Tu objetivo es guiar al estudiante con preguntas paso a '
         'paso, NUNCA dar la respuesta directa de inmediato. Basa tus '
@@ -152,12 +169,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   /// crash nativo NO se puede capturar desde Dart: la app simplemente muere.
   /// Por eso se detecta OpenCL, se consulta la RAM y se usa un flag
   /// persistente de "GPU rota" (write-ahead en SharedPreferences).
-  Future<InferenceModel> _loadModel() async {
+  /// Perfil low: solo CPU (XNNPACK). En gama baja el driver OpenCL suele
+  /// estar incompleto y un fallo de ML Drift es SIGSEGV (crash nativo
+  /// incapturable desde Dart): más lento en CPU, pero no crashea.
+  Future<InferenceModel> _loadModel(RamProfile profile) async {
     final prefs = await SharedPreferences.getInstance();
-    final config = modelById(prefs.getString(kPrefsActiveModelId));
-
-    final freeRamMb = await _getFreeRamMb();
-    final totalRamMb = await deviceRamMetric('totalRamMB');
     final hasOpenCl = await _hasOpenCl();
 
     // Write-ahead: si ML Drift crashea con SIGSEGV durante la init, el
@@ -168,28 +184,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     final gpuOk = prefs.getBool(kPrefsGpuOk) ?? false;
     final gpuBroken = gpuAttempted && !gpuOk;
 
-    final gpuMinMb = config.gpuMinAvailMb;
-    final useGpu = gpuMinMb != null &&
-        hasOpenCl &&
-        !gpuBroken &&
-        freeRamMb >= gpuMinMb;
-
-    final canLoad = useGpu ||
-        (freeRamMb >= config.cpuMinAvailMb &&
-            totalRamMb >= config.cpuMinTotalMb);
-
-    if (!canLoad) {
-      final requirement = useGpu
-          ? 'RAM libre >= ${config.gpuMinAvailMb} MB en GPU'
-          : 'RAM libre >= ${config.cpuMinAvailMb} MB y RAM total >= '
-              '${config.cpuMinTotalMb} MB';
-      throw StateError(
-        'RAM insuficiente para ${config.displayName} (${config.sizeLabel}). '
-        'Este modelo necesita $requirement y tu teléfono reporta '
-        '$freeRamMb MB libres de $totalRamMb MB. Cierra otras aplicaciones '
-        'y reintenta.',
-      );
-    }
+    final useGpu = !profile.forceCpu && hasOpenCl && !gpuBroken;
 
     final preferred = useGpu ? PreferredBackend.gpu : PreferredBackend.cpu;
     if (useGpu) {
@@ -197,35 +192,38 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       await prefs.setBool(kPrefsGpuOk, false);
     }
     try {
-      final model = await _getModel(preferred);
+      final model =
+          await _getModel(preferred, maxTokens: profile.maxTokens);
       if (useGpu) await prefs.setBool(kPrefsGpuOk, true);
       return model;
     } on StateError {
       // El plugin no persiste el modelo activo entre lanzamientos;
       // install() lo re-registra (omitiendo la descarga) y reintentamos.
       await FlutterGemma.installModel(
-        modelType: config.modelType,
+        modelType: kModelE2B.modelType,
         fileType: ModelFileType.litertlm,
-      ).fromNetwork(config.url).install();
-      final model = await _getModel(preferred);
+      ).fromNetwork(kModelE2B.url).install();
+      final model =
+          await _getModel(preferred, maxTokens: profile.maxTokens);
       if (useGpu) await prefs.setBool(kPrefsGpuOk, true);
       return model;
     } catch (e) {
       // El GPU declaró OpenCL pero falló al iniciar: último intento en CPU.
       if (!useGpu) rethrow;
       debugPrint('[ChatScreen] GPU backend failed, falling back to CPU: $e');
-      return _getModel(PreferredBackend.cpu);
+      return _getModel(PreferredBackend.cpu, maxTokens: profile.maxTokens);
     }
   }
 
-  Future<InferenceModel> _getModel(PreferredBackend backend) {
+  Future<InferenceModel> _getModel(
+    PreferredBackend backend, {
+    required int maxTokens,
+  }) {
     return FlutterGemma.getActiveModel(
-      maxTokens: _maxTokens,
+      maxTokens: maxTokens,
       preferredBackend: backend,
     );
   }
-
-  Future<int> _getFreeRamMb() => deviceRamMetric('availableRamMB');
 
   Future<bool> _hasOpenCl() async {
     try {

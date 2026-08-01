@@ -3,22 +3,27 @@ import 'package:flutter/services.dart'
     show MethodChannel, MissingPluginException;
 import 'package:flutter_gemma/flutter_gemma.dart' show ModelType;
 
-/// Configuración de un modelo de inferencia descargable (formato `.litertlm`).
+/// Modelo único del proyecto: **Gemma 4 E2B QAT** (~2.6 GB).
+///
+/// Corresponde a la variante oficial `google/gemma-4-E2B-it-qat-mobile-ct`
+/// (cuantización QAT 2/4/8-bit para móvil). Ese repo de Google expone
+/// `model.safetensors` (formato PyTorch, no ejecutable por el plugin), por
+/// lo que se usa el despliegue equivalente para LiteRT-LM de litert-community:
+/// `gemma-4-E2B-it.litertlm`, mismo modelo en el único formato que el motor
+/// LiteRT-LM carga en Android. Repositorio sin gating (descarga 200 OK sin
+/// auth). Benchmarks oficiales: CPU ~1733 MB, GPU/ML Drift ~676 MB de
+/// memoria de trabajo (S26 Ultra).
+///
+/// RESTRICCIÓN DEL PROYECTO: está prohibido migrar a otras familias o
+/// generaciones de modelos (Gemma 3, Qwen, etc.).
 class ModelConfig {
   const ModelConfig({
-    required this.id,
     required this.url,
     required this.fileName,
     required this.displayName,
     required this.sizeLabel,
     required this.modelType,
-    required this.cpuMinAvailMb,
-    required this.cpuMinTotalMb,
-    this.gpuMinAvailMb,
   });
-
-  /// Identificador persistido en SharedPreferences (`active_model_id`).
-  final String id;
 
   /// URL de descarga del archivo `.litertlm`.
   final String url;
@@ -32,69 +37,100 @@ class ModelConfig {
   final String sizeLabel;
 
   final ModelType modelType;
-
-  /// RAM libre mínima (MB) para cargar con el backend CPU.
-  final int cpuMinAvailMb;
-
-  /// RAM física total mínima (MB) para cargar con el backend CPU.
-  final int cpuMinTotalMb;
-
-  /// RAM libre mínima (MB) para cargar con el backend GPU. `null` deshabilita GPU.
-  final int? gpuMinAvailMb;
 }
 
-/// Gemma 4 E2B (2.6 GB): el modelo principal de la demo.
-///
-/// Requisitos según benchmarks oficiales de LiteRT-LM (S26 Ultra):
-/// CPU ~1733 MB, GPU ~676 MB. Los umbrales dejan margen para la app y el OS.
 const ModelConfig kModelE2B = ModelConfig(
-  id: 'gemma4_e2b',
   url: 'https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/'
       'resolve/main/gemma-4-E2B-it.litertlm',
   fileName: 'gemma-4-E2B-it.litertlm',
-  displayName: 'Gemma 4 E2B',
+  displayName: 'Gemma 4 E2B QAT',
   sizeLabel: '~2.6 GB',
   modelType: ModelType.gemmaIt,
-  cpuMinAvailMb: 3000,
-  cpuMinTotalMb: 6144,
-  gpuMinAvailMb: 1500,
 );
 
-/// Qwen3 0.6B (~586 MB): fallback para dispositivos con poca RAM.
-///
-/// Verificado en HuggingFace: repositorio sin gating (descarga 200 OK sin
-/// auth), formato `.litertlm` (mismo motor LiteRT-LM), multilingüe (español).
-const ModelConfig kModelQwen3 = ModelConfig(
-  id: 'qwen3_06b',
-  url: 'https://huggingface.co/litert-community/Qwen3-0.6B/'
-      'resolve/main/Qwen3-0.6B.litertlm',
-  fileName: 'Qwen3-0.6B.litertlm',
-  displayName: 'Qwen3 0.6B',
-  sizeLabel: '~586 MB',
-  modelType: ModelType.qwen,
-  cpuMinAvailMb: 800,
-  cpuMinTotalMb: 3072,
-  gpuMinAvailMb: null,
-);
+/// Perfil de ejecución del modelo según la RAM del dispositivo.
+class RamProfile {
+  const RamProfile({
+    required this.name,
+    required this.maxTokens,
+    required this.tokenBuffer,
+    required this.forceCpu,
+    required this.compactPrompt,
+    required this.minAvailRamMb,
+    required this.minTotalRamMb,
+  });
 
-/// Prefijo de las preferencias del motor de modelos.
-const String kPrefsActiveModelId = 'active_model_id';
-const String kPrefsGpuAttempted = 'gpu_attempted';
-const String kPrefsGpuOk = 'gpu_ok';
+  final String name;
 
-/// Decisión pura del modelo según la RAM medida. [availMb] es la RAM libre
-/// (MB) y [totalMb] la RAM física total (MB).
-ModelConfig modelForRam({required int availMb, required int totalMb}) {
-  if (availMb >= kModelE2B.cpuMinAvailMb &&
-      totalMb >= kModelE2B.cpuMinTotalMb) {
-    return kModelE2B;
-  }
-  return kModelQwen3;
+  /// Ventana de contexto máxima: con menos tokens, la KV cache del motor y
+  /// los buffers de prefill ocupan menos RAM.
+  final int maxTokens;
+
+  /// Margen que el plugin reserva para la respuesta antes de auto-recortar
+  /// el contexto (`maxTokens - tokenBuffer` = umbral de recorte).
+  final int tokenBuffer;
+
+  /// En gama baja se fuerza CPU (XNNPACK): en SoCs baratos el driver OpenCL
+  /// suele estar incompleto y un fallo de ML Drift es SIGSEGV (crash nativo
+  /// incapturable desde Dart).
+  final bool forceCpu;
+
+  /// Prompt de sistema compacto para minimizar tokens de entrada.
+  final bool compactPrompt;
+
+  /// RAM libre mínima (MB) para intentar la carga.
+  final int minAvailRamMb;
+
+  /// RAM física total mínima (MB) para intentar la carga.
+  final int minTotalRamMb;
 }
 
-/// Resuelve la configuración por id persistido (desconocidos -> E2B).
-ModelConfig modelById(String? id) =>
-    id == kModelQwen3.id ? kModelQwen3 : kModelE2B;
+/// Perfil estándar (>= 6 GB físicos): contexto normal, GPU permitida con WAL.
+const RamProfile kProfileStandard = RamProfile(
+  name: 'standard',
+  maxTokens: 512,
+  tokenBuffer: 256,
+  forceCpu: false,
+  compactPrompt: false,
+  minAvailRamMb: 3000,
+  minTotalRamMb: 6144,
+);
+
+/// Perfil agresivo (4 GB físicos): solo CPU, ventana mínima y prompt compacto.
+const RamProfile kProfileLow = RamProfile(
+  name: 'low',
+  maxTokens: 256,
+  tokenBuffer: 0,
+  forceCpu: true,
+  compactPrompt: true,
+  minAvailRamMb: 2000,
+  minTotalRamMb: 4096,
+);
+
+/// Clasificación del dispositivo según la RAM medida.
+enum RamTier { standard, low, saturated }
+
+/// Decisión pura del perfil según la RAM. [availMb] es la RAM libre (MB) y
+/// [totalMb] la RAM física total (MB). `saturated` significa que ni el perfil
+/// bajo tiene margen: NO se debe intentar `Engine.initialize()`.
+RamTier ramTierFor({required int availMb, required int totalMb}) {
+  if (availMb >= kProfileStandard.minAvailRamMb &&
+      totalMb >= kProfileStandard.minTotalRamMb) {
+    return RamTier.standard;
+  }
+  if (availMb >= kProfileLow.minAvailRamMb &&
+      totalMb >= kProfileLow.minTotalRamMb) {
+    return RamTier.low;
+  }
+  return RamTier.saturated;
+}
+
+RamProfile profileForTier(RamTier tier) =>
+    tier == RamTier.low ? kProfileLow : kProfileStandard;
+
+/// Prefijos de preferencias del motor de modelos (write-ahead GPU).
+const String kPrefsGpuAttempted = 'gpu_attempted';
+const String kPrefsGpuOk = 'gpu_ok';
 
 const MethodChannel _deviceChannel = MethodChannel('yachay/device');
 
@@ -102,7 +138,7 @@ const MethodChannel _deviceChannel = MethodChannel('yachay/device');
 ///
 /// Fuera de Android (`MissingPluginException`) se asume RAM suficiente para
 /// no bloquear el desarrollo en desktop; si el canal existe pero no responde
-/// (timeout/error) se devuelve 0 = fallo seguro (elegir modelo liviano).
+/// (timeout/error) se devuelve 0 = fallo seguro (memoria saturada).
 Future<int> _ramMetric(String method) async {
   try {
     final result = await _deviceChannel
@@ -117,16 +153,30 @@ Future<int> _ramMetric(String method) async {
   }
 }
 
-/// Elige el modelo a descargar según la RAM del dispositivo.
-Future<ModelConfig> selectModelForDevice() async {
-  final availMb = await _ramMetric('availableRamMB');
-  final totalMb = await _ramMetric('totalRamMB');
-  final config = modelForRam(availMb: availMb, totalMb: totalMb);
-  debugPrint('[ModelConfig] RAM libre=$availMb MB, total=$totalMb MB '
-      '-> ${config.displayName}');
-  return config;
-}
-
 /// Lee una métrica numérica del canal `yachay/device` (ver [_ramMetric]
 /// para la semántica de fallos). Usado por otras pantallas.
 Future<int> deviceRamMetric(String method) => _ramMetric(method);
+
+/// Resuelve el perfil de ejecución según la RAM actual.
+///
+/// Lanza [StateError] con mensaje amigable si el dispositivo no tiene margen
+/// para el modelo (memoria saturada). Eso evita intentar `Engine.initialize()`
+/// y que el Low Memory Killer cierre la app de golpe.
+Future<RamProfile> ramProfileForDevice() async {
+  final availMb = await _ramMetric('availableRamMB');
+  final totalMb = await _ramMetric('totalRamMB');
+  final tier = ramTierFor(availMb: availMb, totalMb: totalMb);
+  debugPrint('[ModelConfig] RAM libre=$availMb MB, total=$totalMb MB '
+      '-> tier ${tier.name}');
+  if (tier == RamTier.saturated) {
+    throw StateError(
+      'Memoria de sistema saturada. ${kModelE2B.displayName} '
+      '(${kModelE2B.sizeLabel}) necesita al menos '
+      '${kProfileLow.minAvailRamMb} MB libres y '
+      '${kProfileLow.minTotalRamMb} MB de RAM total; tu teléfono reporta '
+      '$availMb MB libres de $totalMb MB. Cierra otras aplicaciones y '
+      'reintenta.',
+    );
+  }
+  return profileForTier(tier);
+}

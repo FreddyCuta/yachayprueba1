@@ -71,10 +71,9 @@ El spinner de "cargando" es el nativo `Engine.initialize()` del plugin cargando 
 5. **Flag "GPU roto" persistente**: si un intento GPU falla, guardarlo en `SharedPreferences` para no volver a intentar GPU en ese dispositivo. Primera vez se prueba GPU solo si OpenCL **y** RAM ≥ 1500 MB; ante la duda, CPU.
 
 ### Si el crash persiste en tu cel (plan B para la demo)
-6. **Modelo pequeño como fallback automático**: mismo `ModelType.gemmaIt`, se cambia solo la URL.
-   - `Gemma 3 270M IT` (~0.3 GB): corre en cualquier cel con >512 MB libres. **Opción más segura.**
-   - `Gemma 3 1B IT` (~0.5 GB): mejor calidad, sigue siendo liviano.
-   - Flujo: si la RAM no da para E2B → pantalla que ofrece instalar el modelo pequeño al toque.
+6. **RESTRICCIÓN DEL PROYECTO: solo `gemma-4-e2b-it-qat-mobile-ct` (~2.6 GB).** Prohibido migrar a Gemma 3, Qwen u otras familias. Dos aclaraciones verificadas:
+   - El repo de Google `google/gemma-4-E2B-it-qat-mobile-ct` solo expone `model.safetensors` (formato PyTorch, no cargable por LiteRT-LM). La URL actual `litert-community/gemma-4-E2B-it-litert-lm` → `gemma-4-E2B-it.litertlm` **es la misma variante QAT** en el único formato ejecutable por el plugin.
+   - Plan B = **perfil agresivo del mismo modelo** en vez de otro modelo: en teléfonos de 4 GB físicos se carga el perfil `low` (CPU XNNPACK forzado, `maxTokens` 256, prompt compacto, umbrales 2000 MB libres / 4096 MB totales). Si ni eso alcanza → pantalla de advertencia sin intentar la carga (nunca OOM nativo).
 7. Durante la demo: reiniciar el cel antes, cerrar apps, y avisar que la primera carga tarda (el plugin cachea el modelo en `cacheDir`, la 2ª carga baja a 1–2 s).
 
 ### Notas
@@ -83,4 +82,4 @@ El spinner de "cargando" es el nativo `Engine.initialize()` del plugin cargando 
 
 ## 6. Resumen en una línea
 
-El crash es un **OOM o SIGSEGV nativo al inicializar el modelo de 2.6 GB** (no capturable desde Dart): los umbrales actuales de RAM son demasiado permisivos, la detección de OpenCL es falsamente positiva, hay una carrera que duplica el modelo en memoria, y la protección ni siquiera está commiteada. Fijar umbrales reales, esperar los closes, listar blanca GPU y (plan B) caer a un modelo de 0.3–0.5 GB garantiza demo sin crash.
+El crash es un **OOM o SIGSEGV nativo al inicializar el modelo de 2.6 GB** (no capturable desde Dart): los umbrales actuales de RAM son demasiado permisivos, la detección de OpenCL es falsamente positiva, hay una carrera que duplica el modelo en memoria, y la protección ni siquiera está commiteada. Fijar umbrales reales, esperar los closes, y usar write-ahead para la GPU garantiza demo sin crash. Si un cel de 4 GB no alcanza para el perfil standard, se cae al perfil low del mismo Gemma 4 E2B QAT (CPU, 256 tokens) — nunca a otro modelo, por restricción del proyecto.

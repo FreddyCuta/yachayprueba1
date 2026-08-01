@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_gemma/flutter_gemma.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/model_config.dart';
 import '../theme/app_theme.dart';
@@ -20,7 +19,6 @@ class _DownloadScreenState extends State<DownloadScreen> {
   _DownloadStatus _status = _DownloadStatus.checking;
   int _progress = 0;
   String? _error;
-  ModelConfig _config = kModelE2B;
 
   @override
   void initState() {
@@ -35,26 +33,20 @@ class _DownloadScreenState extends State<DownloadScreen> {
     });
 
     try {
-      // Decide el modelo según la RAM del dispositivo: Gemma 4 E2B si hay
-      // RAM suficiente, Qwen3 0.6B (~586 MB) si no. Así un teléfono con
-      // poca memoria nunca intenta cargar el modelo de 2.6 GB (OOM).
-      final config = await selectModelForDevice();
-      _config = config;
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(kPrefsActiveModelId, config.id);
-
-      // Si el modelo ya está descargado, install() omite la descarga y solo
-      // lo re-registra como activo, luego vamos directo a la selección.
-      final isInstalled = await FlutterGemma.isModelInstalled(config.fileName);
+      // Modelo único del proyecto: Gemma 4 E2B QAT (~2.6 GB, ver
+      // kModelE2B). Si el modelo ya está descargado, install() omite la
+      // descarga y solo lo re-registra como activo, luego vamos directo a
+      // la selección.
+      final isInstalled = await FlutterGemma.isModelInstalled(kModelE2B.fileName);
 
       if (isInstalled) {
-        await _installModel(config);
+        await _installModel();
         _navigateToSeleccion();
         return;
       }
 
       setState(() => _status = _DownloadStatus.downloading);
-      await _installModel(config);
+      await _installModel();
       _navigateToSeleccion();
     } catch (e) {
       if (!mounted) return;
@@ -65,11 +57,11 @@ class _DownloadScreenState extends State<DownloadScreen> {
     }
   }
 
-  Future<void> _installModel(ModelConfig config) async {
+  Future<void> _installModel() async {
     await FlutterGemma.installModel(
-      modelType: config.modelType,
+      modelType: kModelE2B.modelType,
       fileType: ModelFileType.litertlm,
-    ).fromNetwork(config.url).withProgress((progress) {
+    ).fromNetwork(kModelE2B.url).withProgress((progress) {
       if (!mounted) return;
       setState(() => _progress = progress);
     }).install();
@@ -110,21 +102,13 @@ class _DownloadScreenState extends State<DownloadScreen> {
                   const Mascota(size: 110),
                   const SizedBox(height: 16),
                   Text(
-                    'Descargando ${_config.displayName} (${_config.sizeLabel})',
+                    'Descargando ${kModelE2B.displayName} (${kModelE2B.sizeLabel})',
                     style: const TextStyle(
                       fontSize: 20,
                       fontWeight: FontWeight.w600,
                     ),
                     textAlign: TextAlign.center,
                   ),
-                  if (_config.id == kModelQwen3.id) ...[
-                    const SizedBox(height: 8),
-                    const Text(
-                      'Modo liviano: tu dispositivo no alcanza para Gemma 4 E2B',
-                      style: TextStyle(fontSize: 16),
-                      textAlign: TextAlign.center,
-                    ),
-                  ],
                   const SizedBox(height: 8),
                   const Text(
                     'Solo se descarga una vez',
