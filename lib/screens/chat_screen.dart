@@ -17,7 +17,7 @@ class ChatScreen extends StatefulWidget {
   State<ChatScreen> createState() => _ChatScreenState();
 }
 
-class _ChatScreenState extends State<ChatScreen> {
+class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   static const int _maxHistoryMessages = 6; // 3 turns (user + model)
 
   /// Felicitaciones del tutor que disparan el confeti.
@@ -45,7 +45,20 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _initModel();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      _closeModel();
+      return;
+    }
+    if (state == AppLifecycleState.resumed && _model == null) {
+      _initModel();
+    }
   }
 
   Future<void> _initModel() async {
@@ -54,22 +67,30 @@ class _ChatScreenState extends State<ChatScreen> {
       _error = null;
     });
     try {
+      await _closeModel();
       final model = await _loadModel();
+      try {
+        final chat = await model.createChat(
+          temperature: 0.6,
+          topK: 40,
+          isThinking: false,
+          modelType: ModelType.gemmaIt,
+          systemInstruction: _buildSystemInstruction(),
+        );
 
-      final chat = await model.createChat(
-        temperature: 0.6,
-        topK: 40,
-        isThinking: false,
-        modelType: ModelType.gemmaIt,
-        systemInstruction: _buildSystemInstruction(),
-      );
-
-      if (!mounted) return;
-      setState(() {
-        _model = model;
-        _chat = chat;
-        _loading = false;
-      });
+        if (!mounted) {
+          await model.close();
+          return;
+        }
+        setState(() {
+          _model = model;
+          _chat = chat;
+          _loading = false;
+        });
+      } catch (e) {
+        await model.close();
+        rethrow;
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -98,7 +119,7 @@ class _ChatScreenState extends State<ChatScreen> {
   Future<InferenceModel> _loadModel() async {
     try {
       return await FlutterGemma.getActiveModel(
-        maxTokens: 512,
+        maxTokens: 1024,
         preferredBackend: PreferredBackend.gpu,
       );
     } on StateError {
@@ -109,17 +130,26 @@ class _ChatScreenState extends State<ChatScreen> {
         fileType: ModelFileType.litertlm,
       ).fromNetwork(kModelUrl).install();
       return await FlutterGemma.getActiveModel(
-        maxTokens: 512,
+        maxTokens: 1024,
         preferredBackend: PreferredBackend.gpu,
       );
     } catch (e) {
       // GPU backend unavailable (e.g. no OpenCL) → fall back to CPU.
       debugPrint('[ChatScreen] GPU backend failed, falling back to CPU: $e');
       return FlutterGemma.getActiveModel(
-        maxTokens: 512,
+        maxTokens: 1024,
         preferredBackend: PreferredBackend.cpu,
       );
     }
+  }
+
+  /// Libera los recursos nativos del modelo y la sesión de chat, evitando
+  /// que queden handles huérfanos en RAM al pausar la app o reintentar la carga.
+  Future<void> _closeModel() async {
+    _chat?.close();
+    _chat = null;
+    await _model?.close();
+    _model = null;
   }
 
   Future<void> _sendMessage() async {
@@ -212,6 +242,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _controller.dispose();
     _scrollController.dispose();
     _confettiController.dispose();
