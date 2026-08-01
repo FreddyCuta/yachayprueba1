@@ -106,7 +106,7 @@ class _DownloadScreenState extends State<DownloadScreen> {
                   const Mascota(size: 110),
                   const SizedBox(height: 16),
                   const Text(
-                    'Descargando Gemma 4 E2B (~2.6 GB)',
+                    'Descargando Gemma 4 E2B QAT (~2.6 GB)',
                     style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
                     textAlign: TextAlign.center,
                   ),
