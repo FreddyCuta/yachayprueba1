@@ -169,9 +169,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   /// crash nativo NO se puede capturar desde Dart: la app simplemente muere.
   /// Por eso se detecta OpenCL, se consulta la RAM y se usa un flag
   /// persistente de "GPU rota" (write-ahead en SharedPreferences).
-  /// Perfil low: solo CPU (XNNPACK). En gama baja el driver OpenCL suele
-  /// estar incompleto y un fallo de ML Drift es SIGSEGV (crash nativo
-  /// incapturable desde Dart): más lento en CPU, pero no crashea.
+  /// Decide el backend: GPU (ML Drift/OpenCL) si el perfil lo permite, hay
+  /// OpenCL y el write-ahead no la marcó como rota.
+  ///
+  /// La GPU usa ~676 MB de memoria de trabajo vs ~1733 MB en CPU (ficha
+  /// oficial), así que se intenta primero incluso en el perfil bajo. Si ML
+  /// Drift crashea con SIGSEGV (nativo, incapturable desde Dart), el flag
+  /// persistente `gpu_attempted=true && gpu_ok=false` deja a ese dispositivo
+  /// en CPU para siempre.
   Future<InferenceModel> _loadModel(RamProfile profile) async {
     final prefs = await SharedPreferences.getInstance();
     final hasOpenCl = await _hasOpenCl();
@@ -184,7 +189,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     final gpuOk = prefs.getBool(kPrefsGpuOk) ?? false;
     final gpuBroken = gpuAttempted && !gpuOk;
 
-    final useGpu = !profile.forceCpu && hasOpenCl && !gpuBroken;
+    final useGpu = profile.gpuAllowed && hasOpenCl && !gpuBroken;
 
     final preferred = useGpu ? PreferredBackend.gpu : PreferredBackend.cpu;
     if (useGpu) {

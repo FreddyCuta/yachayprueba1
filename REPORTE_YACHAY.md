@@ -73,7 +73,7 @@ El spinner de "cargando" es el nativo `Engine.initialize()` del plugin cargando 
 ### Si el crash persiste en tu cel (plan B para la demo)
 6. **RESTRICCIÓN DEL PROYECTO: solo `gemma-4-e2b-it-qat-mobile-ct` (~2.6 GB).** Prohibido migrar a Gemma 3, Qwen u otras familias. Dos aclaraciones verificadas:
    - El repo de Google `google/gemma-4-E2B-it-qat-mobile-ct` solo expone `model.safetensors` (formato PyTorch, no cargable por LiteRT-LM). La URL actual `litert-community/gemma-4-E2B-it-litert-lm` → `gemma-4-E2B-it.litertlm` **es la misma variante QAT** en el único formato ejecutable por el plugin.
-   - Plan B = **perfil agresivo del mismo modelo** en vez de otro modelo: en teléfonos de 4 GB físicos se carga el perfil `low` (CPU XNNPACK forzado, `maxTokens` 256, prompt compacto, umbrales 2000 MB libres / 4096 MB totales). Si ni eso alcanza → pantalla de advertencia sin intentar la carga (nunca OOM nativo).
+   - Plan B = **perfil agresivo del mismo modelo** en vez de otro modelo: en teléfonos de 4 GB físicos se carga el perfil `low` con **GPU primero** (ML Drift usa ~676 MB vs ~1733 MB de CPU; el write-ahead la apaga si el driver está roto), `maxTokens` 256, prompt compacto y umbrales relajados (1200 MB libres / 3072 MB totales; muchos equipos de 4 GB reportan ~3.6-3.9 GB físicos). Si ni eso alcanza → pantalla de advertencia sin intentar la carga (nunca OOM nativo).
 7. Durante la demo: reiniciar el cel antes, cerrar apps, y avisar que la primera carga tarda (el plugin cachea el modelo en `cacheDir`, la 2ª carga baja a 1–2 s).
 
 ### Notas

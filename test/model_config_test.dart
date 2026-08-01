@@ -11,21 +11,21 @@ void main() {
       expect(ramTierFor(availMb: 3000, totalMb: 6144), RamTier.standard);
     });
 
-    test('libre baja en teléfono de 8 GB -> low', () {
-      expect(ramTierFor(availMb: 2500, totalMb: 8192), RamTier.low);
+    test('teléfono de 4 GB con margen -> low', () {
+      expect(ramTierFor(availMb: 1500, totalMb: 3900), RamTier.low);
     });
 
-    test('teléfono de 4 GB con margen libre -> low', () {
-      expect(ramTierFor(availMb: 2200, totalMb: 4096), RamTier.low);
+    test('4 GB físicos exactos con RAM libre ajustada -> low', () {
+      expect(ramTierFor(availMb: 1200, totalMb: 3072), RamTier.low);
     });
 
-    test('límite del perfil low -> low', () {
-      expect(ramTierFor(availMb: 2000, totalMb: 4096), RamTier.low);
+    test('4 GB reportado como 3.6 GB físicos (reservado HW) -> low', () {
+      expect(ramTierFor(availMb: 1800, totalMb: 3700), RamTier.low);
     });
 
     test('memoria saturada -> saturated', () {
-      expect(ramTierFor(availMb: 1300, totalMb: 4096), RamTier.saturated);
-      expect(ramTierFor(availMb: 2400, totalMb: 3072), RamTier.saturated);
+      expect(ramTierFor(availMb: 900, totalMb: 3900), RamTier.saturated);
+      expect(ramTierFor(availMb: 1500, totalMb: 2900), RamTier.saturated);
     });
   });
 
@@ -33,23 +33,23 @@ void main() {
     test('standard: 512 tokens, GPU permitida, prompt completo', () {
       final profile = profileForTier(RamTier.standard);
       expect(profile.maxTokens, 512);
-      expect(profile.forceCpu, isFalse);
+      expect(profile.gpuAllowed, isTrue);
       expect(profile.compactPrompt, isFalse);
       expect(profile.minAvailRamMb, 3000);
       expect(profile.minTotalRamMb, 6144);
     });
 
-    test('low: 256 tokens, solo CPU, prompt compacto', () {
+    test('low: 256 tokens, GPU permitida con WAL, prompt compacto', () {
       final profile = profileForTier(RamTier.low);
       expect(profile.maxTokens, 256);
-      expect(profile.forceCpu, isTrue);
+      expect(profile.gpuAllowed, isTrue);
       expect(profile.compactPrompt, isTrue);
-      expect(profile.minAvailRamMb, 2000);
-      expect(profile.minTotalRamMb, 4096);
+      expect(profile.minAvailRamMb, 1200);
+      expect(profile.minTotalRamMb, 3072);
     });
 
     test('saturated nunca se carga: ramProfileForDevice lanza StateError', () {
-      expect(ramTierFor(availMb: 1500, totalMb: 3072), RamTier.saturated);
+      expect(ramTierFor(availMb: 900, totalMb: 3072), RamTier.saturated);
     });
   });
 }

@@ -54,7 +54,7 @@ class RamProfile {
     required this.name,
     required this.maxTokens,
     required this.tokenBuffer,
-    required this.forceCpu,
+    required this.gpuAllowed,
     required this.compactPrompt,
     required this.minAvailRamMb,
     required this.minTotalRamMb,
@@ -70,10 +70,12 @@ class RamProfile {
   /// el contexto (`maxTokens - tokenBuffer` = umbral de recorte).
   final int tokenBuffer;
 
-  /// En gama baja se fuerza CPU (XNNPACK): en SoCs baratos el driver OpenCL
-  /// suele estar incompleto y un fallo de ML Drift es SIGSEGV (crash nativo
-  /// incapturable desde Dart).
-  final bool forceCpu;
+  /// Permite intentar el backend GPU (ML Drift/OpenCL). La GPU usa mucha
+  /// menos RAM que la CPU (~676 MB vs ~1733 MB en la ficha oficial), por
+  /// eso se permite incluso en perfil bajo: el flag write-ahead
+  /// (`gpu_attempted`/`gpu_ok`) persiste cualquier OpenCL roto y deja de
+  /// intentarlo después del primer fallo.
+  final bool gpuAllowed;
 
   /// Prompt de sistema compacto para minimizar tokens de entrada.
   final bool compactPrompt;
@@ -90,21 +92,23 @@ const RamProfile kProfileStandard = RamProfile(
   name: 'standard',
   maxTokens: 512,
   tokenBuffer: 256,
-  forceCpu: false,
+  gpuAllowed: true,
   compactPrompt: false,
   minAvailRamMb: 3000,
   minTotalRamMb: 6144,
 );
 
-/// Perfil agresivo (4 GB físicos): solo CPU, ventana mínima y prompt compacto.
+/// Perfil agresivo (4 GB físicos): umbrales relajados, ventana mínima y
+/// prompt compacto. Se intenta GPU primero (mitad de RAM); si ML Drift
+/// crashea, el write-ahead fuerza CPU para siempre.
 const RamProfile kProfileLow = RamProfile(
   name: 'low',
   maxTokens: 256,
   tokenBuffer: 0,
-  forceCpu: true,
+  gpuAllowed: true,
   compactPrompt: true,
-  minAvailRamMb: 2000,
-  minTotalRamMb: 4096,
+  minAvailRamMb: 1200,
+  minTotalRamMb: 3072,
 );
 
 /// Clasificación del dispositivo según la RAM medida.
@@ -173,9 +177,9 @@ Future<RamProfile> ramProfileForDevice() async {
       'Memoria de sistema saturada. ${kModelE2B.displayName} '
       '(${kModelE2B.sizeLabel}) necesita al menos '
       '${kProfileLow.minAvailRamMb} MB libres y '
-      '${kProfileLow.minTotalRamMb} MB de RAM total; tu teléfono reporta '
-      '$availMb MB libres de $totalMb MB. Cierra otras aplicaciones y '
-      'reintenta.',
+      '${kProfileLow.minTotalRamMb} MB de RAM total en modo mínimo; tu '
+      'teléfono reporta $availMb MB libres de $totalMb MB. Cierra otras '
+      'aplicaciones y reintenta.',
     );
   }
   return profileForTier(tier);
